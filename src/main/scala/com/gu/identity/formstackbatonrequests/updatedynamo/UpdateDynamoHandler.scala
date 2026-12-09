@@ -61,7 +61,7 @@ case class UpdateDynamoHandler(
 
         logger.info(s"Updating Dynamo table with requests between ${lastUpdate.date} and $maxTimeUTC")
 
-        // Overlap the query window to allow for Formstack's Eastern-time, second-level filtering. Re-writes are idempotent puts.
+        // Overlap the query window to avoid missing events near the boundary. Re-writes are idempotent puts.
         val minTimeUTC = lastUpdateTimestamp.minusMinutes(UpdateDynamoHandler.minTimeOverlapMinutes)
 
         for {

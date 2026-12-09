@@ -2,7 +2,7 @@ package com.gu.identity.formstackbatonrequests.updatedynamo
 
 import com.amazonaws.services.lambda.runtime.Context
 import com.gu.identity.formstackbatonrequests.BatonModels.{Completed, SAR, UpdateDynamoRequest, UpdateDynamoResponse}
-import com.gu.identity.formstackbatonrequests.aws.{DynamoClient, DynamoClientStub, S3ClientStub, SubmissionTableUpdateDate}
+import com.gu.identity.formstackbatonrequests.aws.{DateHelpers, DynamoClient, DynamoClientStub, S3ClientStub, SubmissionTableUpdateDate}
 import com.gu.identity.formstackbatonrequests.services.{DynamoUpdateService, UpdateStatus}
 import java.time.Duration
 import com.gu.identity.formstackbatonrequests.{FormstackAccountToken, PerformLambdaConfig}
@@ -93,7 +93,7 @@ class UpdateDynamoHandlerSpec extends FreeSpec with Matchers with MockFactory {
     (dynamoClient.mostRecentTimestamp _).expects("last-updated-table-name", 1).returning(Right(DynamoLastUpdatedBeforeExecution))
     (dynamoClient.updateMostRecentTimestamp _).expects(mockConfig.lastUpdatedTableName, 1, currentDate).returning(Right(()))
 
-    (dynamoUpdateService.updateSubmissionsTable _).expects(1, DynamoLastUpdatedBeforeExecution.asLocalTimestamp, None, 25, mockConfig.accountOneToken, context).returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
+    (dynamoUpdateService.updateSubmissionsTable _).expects(1, DynamoLastUpdatedBeforeExecution.asLocalTimestamp.minusMinutes(5), Some(currentDate), 25, mockConfig.accountOneToken, context).returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
 
     handler.handle(requestWithoutMaxSeconds, context) shouldBe Right(
       UpdateDynamoResponse(Completed, requestWithoutMaxSeconds.initiationReference, requestWithoutMaxSeconds.subjectEmail, requestWithoutMaxSeconds.dataProvider, 1, None, None, requestWithoutMaxSeconds.requestType, requestWithoutMaxSeconds.timeOfStart)
@@ -109,7 +109,7 @@ class UpdateDynamoHandlerSpec extends FreeSpec with Matchers with MockFactory {
     (dynamoClient.mostRecentTimestamp _).expects("last-updated-table-name", 1).returning(Right(DynamoLastUpdatedBeforeExecution))
     (dynamoClient.updateMostRecentTimestamp _).expects(mockConfig.lastUpdatedTableName, 1, expectedMaxDate).returning(Right(()))
 
-    (dynamoUpdateService.updateSubmissionsTable _).expects(1, DynamoLastUpdatedBeforeExecution.asLocalTimestamp, Some(expectedMaxDate), 25, mockConfig.accountOneToken, context).returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
+    (dynamoUpdateService.updateSubmissionsTable _).expects(1, DynamoLastUpdatedBeforeExecution.asLocalTimestamp.minusMinutes(5), Some(expectedMaxDate), 25, mockConfig.accountOneToken, context).returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
 
     handler.handle(request5MinUpdate, context) shouldBe Right(
       UpdateDynamoResponse(Completed, request5MinUpdate.initiationReference, request5MinUpdate.subjectEmail, request5MinUpdate.dataProvider, 1, None, None, request5MinUpdate.requestType, request5MinUpdate.timeOfStart)
@@ -124,13 +124,33 @@ class UpdateDynamoHandlerSpec extends FreeSpec with Matchers with MockFactory {
     (dynamoClient.mostRecentTimestamp _).expects("last-updated-table-name", 1).returning(Right(DynamoLastUpdatedBeforeExecution))
     (dynamoClient.updateMostRecentTimestamp _).expects(mockConfig.lastUpdatedTableName, 1, currentDate).returning(Right(()))
 
-    (dynamoUpdateService.updateSubmissionsTable _).expects(1, DynamoLastUpdatedBeforeExecution.asLocalTimestamp, None, 25, mockConfig.accountOneToken, context).returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
+    (dynamoUpdateService.updateSubmissionsTable _).expects(1, DynamoLastUpdatedBeforeExecution.asLocalTimestamp.minusMinutes(5), Some(currentDate), 25, mockConfig.accountOneToken, context).returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
 
     handler.handle(invalidMaxSecondsRequest, context) shouldBe Right(
       UpdateDynamoResponse(
         Completed,
         invalidMaxSecondsRequest.initiationReference, invalidMaxSecondsRequest.subjectEmail, invalidMaxSecondsRequest.dataProvider, 1, None, None, invalidMaxSecondsRequest.requestType, invalidMaxSecondsRequest.timeOfStart)
     )
+  }
+
+  "should sync when the table was already updated earlier on the same day" in new Fixture {
+    val earlierToday = currentDate.minusHours(2)
+    (dynamoClient.mostRecentTimestamp _).expects("last-updated-table-name", 1)
+      .returning(Right(SubmissionTableUpdateDate("metadata", earlierToday.format(DateHelpers.formatter))))
+    (dynamoUpdateService.updateSubmissionsTable _).expects(1, earlierToday.minusMinutes(5), Some(currentDate), 25, mockConfig.accountOneToken, context)
+      .returning(Right(UpdateStatus(completed = true, None, None, mockConfig.accountOneToken)))
+    (dynamoClient.updateMostRecentTimestamp _).expects(mockConfig.lastUpdatedTableName, 1, currentDate).returning(Right(()))
+
+    handler.handle(request, context).map(_.status) shouldBe Right(Completed)
+  }
+
+  "should not call formstack when the table was updated at or after the request start time" in new Fixture {
+    (dynamoClient.mostRecentTimestamp _).expects("last-updated-table-name", 1)
+      .returning(Right(SubmissionTableUpdateDate("metadata", currentDate.format(DateHelpers.formatter))))
+    (dynamoUpdateService.updateSubmissionsTable _).expects(*, *, *, *, *, *).never()
+    (dynamoClient.updateMostRecentTimestamp _).expects(*, *, *).never()
+
+    handler.handle(request, context).map(_.status) shouldBe Right(Completed)
   }
 
 }

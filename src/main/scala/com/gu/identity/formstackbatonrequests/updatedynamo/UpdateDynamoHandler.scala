@@ -10,6 +10,8 @@ import com.typesafe.scalalogging.LazyLogging
 import java.time.{LocalDateTime, ZoneOffset}
 
 object UpdateDynamoHandler {
+  val minTimeOverlapMinutes = 5L
+
   def apply(
              dynamoClient: DynamoClient,
              s3Client: S3Client,
@@ -40,7 +42,9 @@ case class UpdateDynamoHandler(
 
     dynamoClient.mostRecentTimestamp(config.lastUpdatedTableName, token.account).flatMap { lastUpdate =>
       val lastUpdateTimestamp = lastUpdate.asLocalTimestamp
-      if (lastUpdateTimestamp.toLocalDate != getCurrentTimestamp().toLocalDate) {
+      // Sync whenever the index is older than this request's start time, so submissions made earlier the same day are
+      // indexed before a SAR/RER runs.
+      if (lastUpdateTimestamp.isBefore(timeOfStart)) {
 
         val maybeMaxUpdateTime: Option[LocalDateTime] = maxUpdateSeconds.flatMap { maxSecs =>
           val maxTimestamp = lastUpdateTimestamp.plusSeconds(maxSecs)
@@ -53,19 +57,21 @@ case class UpdateDynamoHandler(
           }
         }
 
-        val withMaxLogMsg = maybeMaxUpdateTime.map(d=> s"Updating Dynamo table with requests between ${lastUpdate.date} and ${d}")
+        val maxTimeUTC = maybeMaxUpdateTime.getOrElse(timeOfStart)
 
-        logger.info(withMaxLogMsg.getOrElse(s"Updating Dynamo table with requests since $lastUpdate"))
+        logger.info(s"Updating Dynamo table with requests between ${lastUpdate.date} and $maxTimeUTC")
+
+        // Overlap the query window to allow for Formstack's Eastern-time, second-level filtering. Re-writes are idempotent puts.
+        val minTimeUTC = lastUpdateTimestamp.minusMinutes(UpdateDynamoHandler.minTimeOverlapMinutes)
 
         for {
-          status <- dynamoUpdateService.updateSubmissionsTable(formPage, lastUpdateTimestamp,  maybeMaxUpdateTime,  count, token, context)
+          status <- dynamoUpdateService.updateSubmissionsTable(formPage, minTimeUTC, Some(maxTimeUTC), count, token, context)
           _ <- if (status.completed) {
-            val newLastUpdatedDate = maybeMaxUpdateTime.getOrElse(timeOfStart)
-            dynamoClient.updateMostRecentTimestamp(config.lastUpdatedTableName, token.account, newLastUpdatedDate)
+            dynamoClient.updateMostRecentTimestamp(config.lastUpdatedTableName, token.account, maxTimeUTC)
           } else Right(())
         } yield status
       } else {
-        logger.info("skipping dynamodb update as it was already updated today")
+        logger.info(s"skipping dynamodb update as it was last updated at ${lastUpdate.date}, which is not before the request start time $timeOfStart")
         Right(UpdateStatus(completed = true, None, None, token))
       }
     }

@@ -8,9 +8,10 @@ import com.gu.scanamo.Scanamo
 import com.github.t3hnar.bcrypt._
 import com.gu.scanamo.syntax._
 import cats.implicits._
-import com.amazonaws.services.dynamodbv2.model.{BatchWriteItemResult, DeleteItemResult, ProvisionedThroughput, UpdateTableRequest, UpdateTableResult}
+import com.amazonaws.services.dynamodbv2.model.{AttributeValue, BatchWriteItemResult, ConditionalCheckFailedException, DeleteItemResult, PutItemRequest}
 import com.gu.identity.formstackbatonrequests.sar.SubmissionIdEmail
 
+import scala.collection.JavaConverters._
 import scala.util.Try
 
 trait DynamoClient {
@@ -69,10 +70,25 @@ case class Dynamo(dynamoClient: AmazonDynamoDB = Dynamo.defaultDynamoClient) ext
   override def updateMostRecentTimestamp(lastUpdatedTableName: String, accountNumber: Int, newTimestamp: LocalDateTime): Either[Throwable, Unit] = {
     val formattedDateTime = newTimestamp.format(DateHelpers.formatter)
     logger.info(s"updating most recent timestamp in $lastUpdatedTableName to $formattedDateTime")
-    val recentUpdate = SubmissionTableUpdateDate(s"account${accountNumber}LastUpdated", formattedDateTime)
-    Scanamo.put[SubmissionTableUpdateDate](dynamoClient)(lastUpdatedTableName)(recentUpdate)
-      .getOrElse(Right())
-      .fold(dynamoReadError => Left(new Exception(dynamoReadError.toString)), _ => Right(()))
+    // Conditional put so that concurrent executions can never move the checkpoint backwards.
+    // The "yyyy-MM-dd HH:mm:ss" format sorts lexicographically in chronological order.
+    val request = new PutItemRequest()
+      .withTableName(lastUpdatedTableName)
+      .withItem(Map(
+        "formstackSubmissionTableMetadata" -> new AttributeValue().withS(s"account${accountNumber}LastUpdated"),
+        "date" -> new AttributeValue().withS(formattedDateTime)
+      ).asJava)
+      .withConditionExpression("attribute_not_exists(formstackSubmissionTableMetadata) OR #date < :newDate")
+      .withExpressionAttributeNames(Map("#date" -> "date").asJava)
+      .withExpressionAttributeValues(Map(":newDate" -> new AttributeValue().withS(formattedDateTime)).asJava)
+
+    Try(dynamoClient.putItem(request)).toEither match {
+      case Left(_: ConditionalCheckFailedException) =>
+        logger.info(s"most recent timestamp in $lastUpdatedTableName is already at or after $formattedDateTime, not updating")
+        Right(())
+      case Left(err) => Left(err)
+      case Right(_) => Right(())
+    }
   }
 
   override def userSubmissions(email: String, salt: String, submissionsTableName: String): Either[Throwable, List[SubmissionIdEmail]] = {

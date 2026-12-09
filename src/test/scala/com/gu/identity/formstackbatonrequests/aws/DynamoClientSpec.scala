@@ -116,6 +116,13 @@ class DynamoClientSpec extends FreeSpec with Matchers with BeforeAndAfterAll {
       newUpdatedTimestamp.isRight shouldBe true
       newUpdatedTimestamp.right.get shouldBe SubmissionTableUpdateDate("account1LastUpdated", "2020-02-01 00:00:00")
     }
+    "should not move the most recent timestamp backwards" in {
+      val olderDateTime = LocalDateTime.of(2020, 1, 15, 0, 0)
+      val updateTimestamp = client.updateMostRecentTimestamp(lastUpdatedTable, 1, olderDateTime)
+
+      updateTimestamp.isRight shouldBe true
+      client.mostRecentTimestamp(lastUpdatedTable, 1) shouldBe Right(SubmissionTableUpdateDate("account1LastUpdated", "2020-02-01 00:00:00"))
+    }
   }
 
   override protected def beforeAll(): Unit = {

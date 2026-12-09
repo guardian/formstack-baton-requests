@@ -27,7 +27,7 @@ The UpdateDynamoHandler updates DynamoDb with submissions received by Formstack 
 2. A call is made to Formstack to get all forms and, for each form, further calls are made to get submissions since the last run date. 
 3. The submissions are filtered down to those containing email addresses. These email addresses, along with the corresponding submission IDs, are written to the submissions table in DynamoDb. 
 4. After each page of forms returned by the Formstack API have been processed, the UpdateDynamoHandler checks the remaining time the lambda has to run. If it is less than 5 minutes but there are still more forms to be processed, an UpdateDynamoResponse is returned with a `Pending` status. Otherwise, it has a `Completed` status.
-5. Once a `Completed` status is returned, the DynamoDb table storing the last run date is updated for that account.
+5. Once a `Completed` status is returned, the DynamoDb table storing the last run date is updated for that account. The update only moves this date forwards (conditional write), and a sync runs whenever the stored date is earlier than the start time of the current SAR/RER, so submissions made earlier the same day are indexed before the request is performed.
 
 ### FormstackSarHandler
 The `FormstackSarHandler` is called from [Baton](https://github.com/guardian/baton) with two types of requests.

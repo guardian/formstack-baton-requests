@@ -5,6 +5,7 @@ import com.gu.identity.formstackbatonrequests.BatonModels._
 import com.gu.identity.formstackbatonrequests.aws.{DynamoClient, S3Client, S3WriteSuccess}
 import com.gu.identity.formstackbatonrequests.services.{DynamoUpdateService, FormstackRequestService}
 import com.gu.identity.formstackbatonrequests.{FormstackHandler, PerformLambdaConfig}
+import com.gu.identity.formstackbatonrequests.services.Util.normalizeEmail
 import com.typesafe.scalalogging.LazyLogging
 
 case class SubmissionIdEmail(email: String, submissionId: String, receivedByLambdaTimestamp: Long, accountNumber: Int)
@@ -22,8 +23,8 @@ case class FormstackPerformSarHandler(
 
   def initiateSar(request: SarPerformRequest): Either[Throwable, S3WriteSuccess] =
     for {
-      submissionIds <- dynamoClient.userSubmissions(request.subjectEmail.toLowerCase, config.bcryptSalt, config.submissionTableName)
-      submissionData <- formstackClient.submissionData(request.subjectEmail.toLowerCase, submissionIds, config)
+      submissionIds <- dynamoClient.userSubmissions(normalizeEmail(request.subjectEmail), config.bcryptSalt, config.submissionTableName)
+      submissionData <- formstackClient.submissionData(normalizeEmail(request.subjectEmail), submissionIds, config)
       writeToS3Response <- s3Client.writeSuccessResult(request.initiationReference, submissionData, SAR, config)
     } yield writeToS3Response
 

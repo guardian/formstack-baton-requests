@@ -4,7 +4,7 @@ import cats.implicits._
 import com.gu.identity.formstackbatonrequests.aws.DateHelpers
 import com.gu.identity.formstackbatonrequests.circeCodecs._
 import com.gu.identity.formstackbatonrequests.sar.{FormstackLabelValue, FormstackSubmissionQuestionAnswer, SubmissionIdEmail}
-import com.gu.identity.formstackbatonrequests.services.Util.extractEmails
+import com.gu.identity.formstackbatonrequests.services.Util.{extractEmails, normalizeEmail}
 import com.gu.identity.formstackbatonrequests.{FormstackAccountToken, PerformLambdaConfig}
 import com.typesafe.scalalogging.LazyLogging
 import io.circe.Decoder
@@ -118,7 +118,7 @@ import FormstackService._
 
   def validateEmail(expectedEmail:String, submission: Submission): Boolean = submission.data.exists{
     subData => {
-      extractEmails(subData.value).exists(e => e.equalsIgnoreCase(expectedEmail))
+      extractEmails(subData.value).contains(normalizeEmail(expectedEmail))
     }
   }
 

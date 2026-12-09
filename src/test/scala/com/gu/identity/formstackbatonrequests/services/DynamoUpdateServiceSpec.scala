@@ -45,6 +45,17 @@ class DynamoUpdateServiceSpec
       }
     }
 
+    "should index a long-domain email under the full address" in {
+      val dynamoUpdateService: DynamoUpdateService = DynamoUpdateService(
+        formstackClient = FormstackServiceStub.withSuccessResponse,
+        dynamoClient = DynamoClientStub.withSuccessResponse,
+        config = mockConfig
+      )
+      val submissions = List(FormSubmission("1", Map("email" -> ResponseValue("Alice@Foo.com.technology".asJson))))
+
+      dynamoUpdateService.submissionsWithEmailAndAccount(submissions, accountNumber = 1).map(_.email) shouldBe List("alice@foo.com.technology")
+    }
+
     val millisLongerThan10m = 600001
     val millisLessThan10m = 599999
 

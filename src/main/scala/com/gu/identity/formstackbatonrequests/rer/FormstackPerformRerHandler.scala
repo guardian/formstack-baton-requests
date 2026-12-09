@@ -5,6 +5,7 @@ import com.gu.identity.formstackbatonrequests.BatonModels._
 import com.gu.identity.formstackbatonrequests.aws.{DynamoClient, S3Client, S3WriteSuccess}
 import com.gu.identity.formstackbatonrequests.services.{DynamoUpdateService, FormstackRequestService}
 import com.gu.identity.formstackbatonrequests.{FormstackHandler, PerformLambdaConfig}
+import com.gu.identity.formstackbatonrequests.services.Util.normalizeEmail
 import com.typesafe.scalalogging.LazyLogging
 
 case class FormstackPerformRerHandler(
@@ -18,8 +19,8 @@ case class FormstackPerformRerHandler(
 
   def initiateRer(request: RerPerformRequest): Either[Throwable, S3WriteSuccess] =
     for {
-      submissionIds <- dynamoClient.userSubmissions(request.subjectEmail.toLowerCase, config.bcryptSalt, config.submissionTableName)
-      _ <- formstackClient.deleteUserData(request.subjectEmail.toLowerCase, submissionIds, config)
+      submissionIds <- dynamoClient.userSubmissions(normalizeEmail(request.subjectEmail), config.bcryptSalt, config.submissionTableName)
+      _ <- formstackClient.deleteUserData(normalizeEmail(request.subjectEmail), submissionIds, config)
       _ <- dynamoClient.deleteUserSubmissions(submissionIds, config.bcryptSalt, config.submissionTableName)
       writeToS3Response <- s3Client.writeSuccessResult(request.initiationReference, List.empty, RER, config)
     } yield writeToS3Response

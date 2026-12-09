@@ -5,7 +5,7 @@ import com.amazonaws.services.lambda.runtime.Context
 import com.gu.identity.formstackbatonrequests.aws.DynamoClient
 import com.gu.identity.formstackbatonrequests.circeCodecs.{Form, FormSubmission, FormSubmissions}
 import com.gu.identity.formstackbatonrequests.sar.SubmissionIdEmail
-import com.gu.identity.formstackbatonrequests.services.Util.extractEmails
+import com.gu.identity.formstackbatonrequests.services.Util.{extractEmails, normalizeEmail}
 import com.gu.identity.formstackbatonrequests.{FormstackAccountToken, PerformLambdaConfig}
 import com.typesafe.scalalogging.LazyLogging
 
@@ -25,7 +25,7 @@ case class DynamoUpdateService(
       val submissionValues = submission.data.map(field => field._2.value).toList
       val emailList = submissionValues.collect { case jsonValue => extractEmails(jsonValue.toString) }.flatten
       val receivedByLambdaTimestamp = Instant.now.getEpochSecond
-      val submissionsIdEmails = emailList.map(email => SubmissionIdEmail(email.toLowerCase, submission.id, receivedByLambdaTimestamp, accountNumber))
+      val submissionsIdEmails = emailList.map(email => SubmissionIdEmail(normalizeEmail(email), submission.id, receivedByLambdaTimestamp, accountNumber))
       submissionsIdEmails ::: acc
     }
   }

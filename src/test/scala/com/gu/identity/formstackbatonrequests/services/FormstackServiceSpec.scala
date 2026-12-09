@@ -401,6 +401,12 @@ class FormstackServiceSpec extends FreeSpec with Matchers with MockFactory {
       val noEmailsSubmission = submissionWithData(Map("key1" -> "notAnEmail"))
       formstackService.validateEmail("notInForm@email.com", noEmailsSubmission) shouldBe(false)
     }
+    "return false if the expected email is only a prefix of a longer address in the submission" in {
+      val http = stub[BaseHttp]
+      val formstackService = new FormstackService(http)
+      val longDomainSubmission = submissionWithData(Map("k" -> "alice@foo.com.technology"))
+      formstackService.validateEmail("alice@foo.com", longDomainSubmission) shouldBe(false)
+    }
     "return false if the formstack submission does not contain any data" in {
       val http = stub[BaseHttp]
       val formstackService = new FormstackService(http)

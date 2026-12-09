@@ -29,6 +29,8 @@ The UpdateDynamoHandler updates DynamoDb with submissions received by Formstack 
 4. After each page of forms returned by the Formstack API have been processed, the UpdateDynamoHandler checks the remaining time the lambda has to run. If it is less than 5 minutes but there are still more forms to be processed, an UpdateDynamoResponse is returned with a `Pending` status. Otherwise, it has a `Completed` status.
 5. Once a `Completed` status is returned, the DynamoDb table storing the last run date is updated for that account.
 
+If Formstack returns an error for a form (including decryption errors), the update fails and the last run date is not advanced, so no submissions are silently left out of the index. Forms that Formstack is known to be unable to decrypt can be skipped by adding their ids to a comma-separated Parameter Store value whose path is passed via the `UndecryptableFormIdsPath` CloudFormation parameter (`UNDECRYPTABLE_FORM_IDS_PATH`). Every such skip logs `FormstackSkippedForm formId=...` and triggers the `FormstackSkippedForm` alarm; submissions to skipped forms are not covered by SARs/RERs.
+
 ### FormstackSarHandler
 The `FormstackSarHandler` is called from [Baton](https://github.com/guardian/baton) with two types of requests.
 1. An **initiate** request generates a UUID, which is then used by Baton to make subsequent status checks, and triggers the `FormstackSar` step function, which updates DynamoDb with recent Formstack submissions and makes a Subject Access Request.

@@ -3,7 +3,7 @@ package com.gu.identity.formstackbatonrequests.updatedynamo
 import com.amazonaws.services.lambda.runtime.Context
 import com.gu.identity.formstackbatonrequests.BatonModels.{Completed, SAR, UpdateDynamoRequest, UpdateDynamoResponse}
 import com.gu.identity.formstackbatonrequests.aws.{DynamoClient, DynamoClientStub, S3ClientStub, SubmissionTableUpdateDate}
-import com.gu.identity.formstackbatonrequests.services.{DynamoUpdateService, UpdateStatus}
+import com.gu.identity.formstackbatonrequests.services.{DynamoUpdateService, FormstackDecryptionError, UpdateStatus}
 import java.time.Duration
 import com.gu.identity.formstackbatonrequests.{FormstackAccountToken, PerformLambdaConfig}
 import org.scalamock.scalatest.MockFactory
@@ -131,6 +131,16 @@ class UpdateDynamoHandlerSpec extends FreeSpec with Matchers with MockFactory {
         Completed,
         invalidMaxSecondsRequest.initiationReference, invalidMaxSecondsRequest.subjectEmail, invalidMaxSecondsRequest.dataProvider, 1, None, None, invalidMaxSecondsRequest.requestType, invalidMaxSecondsRequest.timeOfStart)
     )
+  }
+
+  "should not advance the last updated timestamp when the submissions update fails" in new Fixture {
+    (dynamoClient.mostRecentTimestamp _).expects("last-updated-table-name", 1).returning(Right(DynamoLastUpdatedBeforeExecution))
+    (dynamoClient.updateMostRecentTimestamp _).expects(*, *, *).never()
+
+    val decryptionError = FormstackDecryptionError("An error occurred while decrypting the submissions | form id: 123")
+    (dynamoUpdateService.updateSubmissionsTable _).expects(*, *, *, *, *, *).returning(Left(decryptionError))
+
+    handler.handle(request, context) shouldBe Left(decryptionError)
   }
 
 }

@@ -30,6 +30,10 @@ Parameters:
     Type: String
   SubmissionsTableName:
     Type: String
+  UndecryptableFormIdsPath:
+    Description: Optional Parameter Store path of a comma-separated list of Formstack form ids that are known to be undecryptable and may be skipped when indexing. Leave empty to skip no forms.
+    Type: String
+    Default: ""
 
   BatonAccountId:
     Type: String
@@ -39,6 +43,7 @@ Parameters:
 
 Conditions:
   IsProd: !Equals [ !Ref Stage, PROD ]
+  HasUndecryptableFormIdsPath: !Not [ !Equals [ !Ref UndecryptableFormIdsPath, "" ] ]
 Mappings:
   StageVariables:
     PROD:
@@ -511,6 +516,7 @@ Resources:
                   - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${FormstackAccountTwoTokenPath}
                   - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${EncryptionPasswordPath}
                   - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${BcryptSaltPath}
+                  - !If [HasUndecryptableFormIdsPath, !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${UndecryptableFormIdsPath}", !Ref "AWS::NoValue"]
         - PolicyName: SubmissionIdsTablePolicy
           PolicyDocument:
             Statement:
@@ -548,6 +554,7 @@ Resources:
           BCRYPT_SALT_PATH: !Ref BcryptSaltPath
           SUBMISSION_TABLE_NAME: !Ref SubmissionsTableName
           LAST_UPDATED_TABLE_NAME: !Ref LastUpdatedTableName
+          UNDECRYPTABLE_FORM_IDS_PATH: !If [HasUndecryptableFormIdsPath, !Ref UndecryptableFormIdsPath, !Ref "AWS::NoValue"]
       MemorySize: 1024
       Runtime: java11
       Timeout: 900
@@ -577,6 +584,37 @@ Resources:
       Threshold: '1'
       Period: '60'
       EvaluationPeriods: '1'
+      AlarmActions:
+        - !If [IsProd, !Ref 'TopicSendEmail', !Ref 'AWS::NoValue']
+
+  # Counts allowlisted forms skipped by the update dynamo lambda because Formstack could not decrypt them.
+  # Submissions to those forms are not indexed and therefore not covered by SARs/RERs.
+  FormstackSkippedFormMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    DependsOn:
+      - UpdateDynamoLambda
+    Properties:
+      LogGroupName: !Sub /aws/lambda/formstack-baton-update-dynamo-lambda-${Stage}
+      FilterPattern: '"FormstackSkippedForm"'
+      MetricTransformations:
+        - MetricNamespace: !Sub formstack-baton-requests-${Stage}
+          MetricName: FormstackSkippedForm
+          MetricValue: '1'
+          DefaultValue: 0
+
+  FormstackSkippedFormAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'formstack-baton-requests-${Stage} skipped undecryptable form'
+      AlarmDescription: An allowlisted Formstack form was skipped while indexing submissions; its submissions are not covered by SAR/RER
+      Namespace: !Sub formstack-baton-requests-${Stage}
+      MetricName: FormstackSkippedForm
+      Statistic: Sum
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: '1'
+      Period: '3600'
+      EvaluationPeriods: '1'
+      TreatMissingData: notBreaching
       AlarmActions:
         - !If [IsProd, !Ref 'TopicSendEmail', !Ref 'AWS::NoValue']
 

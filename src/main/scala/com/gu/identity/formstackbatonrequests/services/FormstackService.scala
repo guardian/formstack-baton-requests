@@ -48,10 +48,11 @@ import FormstackService._
         )
       ).asString
 
-    if(!response.is2xx) {
+    if (response.is2xx) decode[FormsResponse](response.body)
+    else {
       logger.error(response.body)
+      Left(new Exception(s"Formstack error ${response.code} when listing forms page $page"))
     }
-    decode[FormsResponse](response.body)
   }
 
   override def formSubmissionsForGivenPage(
@@ -84,20 +85,20 @@ import FormstackService._
         ) ++ maybeMaxTimeFilter
       ).asString
 
-    if(!response.is2xx) {
-      logger.error(response.body)
-    }
-
-    /* There are a couple of forms that the Formstack API can't seem to decrypt. There seems to be no way around this
-     *  so we capture this specific error and skip these forms. */
-    // We also skip responses from Formstack that contain "Form encryption password invalid". These are undocumented, and we do not know why they happen.
-
-    response.body match {
-      case message if message.contains("An error occurred while decrypting the submissions") =>
-        Left(FormstackDecryptionError(s"${response.body} | form id: ${formId}"))
-      case message if message.contains("Form encryption password invalid") =>
-        Left(FormstackAuthError(s"${response.body} | form id: ${formId}"))
-      case _ => decode[FormSubmissions](response.body)
+    /* There are a couple of forms that the Formstack API can't seem to decrypt, and responses containing
+     * "Form encryption password invalid" are undocumented. These are classified as FormstackSkippableError so the
+     * caller can decide (via an explicit allowlist) whether they may be skipped.
+     * A 2xx body is never inspected for error text: it contains values typed by form submitters. */
+    if (response.is2xx) decode[FormSubmissions](response.body)
+    else {
+      logger.error(s"Formstack error ${response.code} for form $formId: ${response.body}")
+      decode[FormstackApiError](response.body) match {
+        case Right(e) if e.error.startsWith("An error occurred while decrypting the submissions") =>
+          Left(FormstackDecryptionError(s"${e.error} | form id: $formId"))
+        case Right(e) if e.error.startsWith("Form encryption password invalid") =>
+          Left(FormstackAuthError(s"${e.error} | form id: $formId"))
+        case _ => Left(new Exception(s"Formstack error ${response.code} for form $formId"))
+      }
     }
   }
 

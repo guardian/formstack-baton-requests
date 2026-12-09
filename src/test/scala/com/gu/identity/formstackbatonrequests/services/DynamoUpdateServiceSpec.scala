@@ -200,8 +200,9 @@ class DynamoUpdateServiceSpec
       statusUpdate.left.value shouldBe FormstackServiceStub.genericFormstackError
     }
 
-    "does not fail when encountering a skippable error in formSubmissionsForGivenPageResponse" in {
-      val skippableFormstackError = FormstackAuthError("Error")
+    val skippableFormstackError = FormstackAuthError("Error")
+
+    def updateWithSkippableError(config: PerformLambdaConfig) = {
       val skippableFormstackErrorLeft = Left(skippableFormstackError)
 
       val withSkippableErrorsFormstackSubmission = new FormstackServiceStub(
@@ -214,7 +215,7 @@ class DynamoUpdateServiceSpec
       val dynamoUpdateService: DynamoUpdateService = DynamoUpdateService(
         formstackClient = withSkippableErrorsFormstackSubmission,
         dynamoClient = DynamoClientStub.withSuccessResponse,
-        config = mockConfig
+        config = config
       )
 
       val mockContext = stub[Context]
@@ -224,7 +225,7 @@ class DynamoUpdateServiceSpec
         .anyNumberOfTimes()
         .returns(millisLessThan10m)
 
-      val statusUpdate = dynamoUpdateService.updateSubmissionsTable(
+      dynamoUpdateService.updateSubmissionsTable(
         formsPage = dummyFormsPage,
         minTimeUTC = dummySubmissionsTableUpdateDate,
         maxTimeUTC = None,
@@ -232,6 +233,14 @@ class DynamoUpdateServiceSpec
         token = dummyToken,
         context = mockContext
       )
+    }
+
+    "fails when encountering a skippable error for a form that is not allowlisted" in {
+      updateWithSkippableError(mockConfig).left.value.getMessage should include("FormstackAuthError")
+    }
+
+    "skips allowlisted forms that return a skippable error" in {
+      val allowlistingConfig = mockConfig.copy(undecryptableFormIds = Set("123", "234", "345"))
 
       val expectedUpdateStatus = UpdateStatus(
         completed = false,
@@ -240,9 +249,7 @@ class DynamoUpdateServiceSpec
         token = dummyToken
       )
 
-      skippableFormstackError shouldBe a[FormstackSkippableError]
-
-      statusUpdate.right.value shouldBe expectedUpdateStatus
+      updateWithSkippableError(allowlistingConfig).right.value shouldBe expectedUpdateStatus
     }
 
     "receives dynamodb errors when calling updateSubmissionsTable" in {

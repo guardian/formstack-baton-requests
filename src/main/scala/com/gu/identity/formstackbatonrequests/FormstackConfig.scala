@@ -17,7 +17,9 @@ case class PerformLambdaConfig (
   accountOneToken: FormstackAccountToken,
   bcryptSalt: String,
   submissionTableName: String,
-  lastUpdatedTableName: String
+  lastUpdatedTableName: String,
+  // Form ids that Formstack is known to be unable to decrypt. Only these may be skipped when indexing.
+  undecryptableFormIds: Set[String] = Set.empty
 )
 
 object FormstackConfig {
@@ -28,6 +30,15 @@ object FormstackConfig {
   private def secureStringFromStore(pathEnvVariable: String): Option[String] = {
     getEnvironmentVariable(pathEnvVariable).flatMap(ParameterStoreClient.readSecureString)
   }
+
+  // Optional comma-separated list of form ids stored in Parameter Store. If unset or unreadable, no form is skippable.
+  private def undecryptableFormIds: Set[String] =
+    secureStringFromStore("UNDECRYPTABLE_FORM_IDS_PATH")
+      .map(parseFormIds)
+      .getOrElse(Set.empty)
+
+  private def parseFormIds(value: String): Set[String] =
+    value.split(",").map(_.trim).filter(_.nonEmpty).toSet
 
   def getInitHandlerConfig: InitLambdaConfig =
     (for {
@@ -48,7 +59,7 @@ object FormstackConfig {
       bcryptSalt <- secureStringFromStore("BCRYPT_SALT_PATH")
       submissionsTableName <- getEnvironmentVariable("SUBMISSION_TABLE_NAME")
       lastUpdatedTableName <- getEnvironmentVariable("LAST_UPDATED_TABLE_NAME")
-    } yield PerformLambdaConfig(resultsBucket, resultsPath, encryptionPassword, FormstackAccountToken(1, accountOneToken), bcryptSalt, submissionsTableName, lastUpdatedTableName))
+    } yield PerformLambdaConfig(resultsBucket, resultsPath, encryptionPassword, FormstackAccountToken(1, accountOneToken), bcryptSalt, submissionsTableName, lastUpdatedTableName, undecryptableFormIds))
       .getOrElse {
         throw new RuntimeException(
           s"Unable to retrieve environment variables for Formstack Perform SAR Handler"

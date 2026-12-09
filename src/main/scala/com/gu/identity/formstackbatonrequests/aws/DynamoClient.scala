@@ -51,8 +51,8 @@ case class Dynamo(dynamoClient: AmazonDynamoDB = Dynamo.defaultDynamoClient) ext
     }
 
     hashedEmailsOrError.flatMap { submissionsWithHashedEmails =>
-      Try(Scanamo.putAll[SubmissionIdEmail](dynamoClient)(submissionsTableName)(submissionsWithHashedEmails.toSet))
-        .toEither
+      if (submissionsWithHashedEmails.isEmpty) Right(List.empty)
+      else Try(Scanamo.putAll[SubmissionIdEmail](dynamoClient)(submissionsTableName)(submissionsWithHashedEmails.toSet)).toEither
     }
   }
 

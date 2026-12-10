@@ -136,6 +136,9 @@ object circeCodecs {
   /* Codecs for decoding retrieveSubmissionLabels*/
   @JsonCodec case class SubmissionLabelField(label: String)
 
+  /* Codec for Formstack API error bodies, e.g. {"status":"error","error":"..."} */
+  @JsonCodec case class FormstackApiError(status: Option[String], error: String)
+
   /* Codecs for submission deletion */
   @JsonCodec case class SubmissionDeletionReponse(success: Int)
 }

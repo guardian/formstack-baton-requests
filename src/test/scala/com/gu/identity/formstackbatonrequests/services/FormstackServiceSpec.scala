@@ -361,6 +361,51 @@ class FormstackServiceSpec extends FreeSpec with Matchers with MockFactory {
       formstackService.validateAndFixSubmissionIdEmails(testEmail,subIds, config) shouldBe Right(List(submissionIdEmail111))
     }
   }
+  "FormstackService.formSubmissionsForGivenPage" - {
+    val minTime = java.time.LocalDateTime.of(2023, 1, 1, 0, 0)
+
+    def submissionsPageRequest(responseBody: String, status: Int) = {
+      val request = stub[HttpRequest]
+      val response = HttpResponse[String](body = responseBody, code = status, headers = Map("Status" -> mutable.ArraySeq(status.toString)))
+      (request.headers(_: Seq[(String, String)])).when(*).returns(request)
+      (request.params(_: Seq[(String, String)])).when(*).returns(request)
+      (request.asString _).when().returns(response)
+      request
+    }
+
+    def serviceReturning(responseBody: String, status: Int) = {
+      val http = stub[BaseHttp]
+      (http.apply _).when("https://www.formstack.com/api/v2/form/form1/submission.json").returns(submissionsPageRequest(responseBody, status))
+      new FormstackService(http)
+    }
+
+    "decode a 2xx page whose submitted values contain a Formstack error phrase" in {
+      val body =
+        """{"submissions":[{"id":"s1","data":{"f1":{"value":"An error occurred while decrypting the submissions"},"f2":{"value":"victim@email.com"}}}],"pages":1}"""
+
+      val result = serviceReturning(body, 200).formSubmissionsForGivenPage(1, "form1", minTime, None, "encryptionPassword", config.accountOneToken)
+
+      result.map(_.submissions.map(_.id)) shouldBe Right(List("s1"))
+    }
+
+    "return FormstackDecryptionError for a non-2xx decryption error body" in {
+      val body = """{"status":"error","error":"An error occurred while decrypting the submissions"}"""
+
+      val result = serviceReturning(body, 400).formSubmissionsForGivenPage(1, "form1", minTime, None, "encryptionPassword", config.accountOneToken)
+
+      result.left.toOption.get shouldBe a[FormstackDecryptionError]
+    }
+
+    "return a non-skippable error for other non-2xx responses" in {
+      val body = """{"status":"error","error":"something else"}"""
+
+      val result = serviceReturning(body, 500).formSubmissionsForGivenPage(1, "form1", minTime, None, "encryptionPassword", config.accountOneToken)
+
+      result.isLeft shouldBe true
+      result.left.toOption.get should not be a[FormstackSkippableError]
+    }
+  }
+
   "FormstackService.validateEmail" - {
 
     def submissionWithData(data: Map[String,String]) = Submission(

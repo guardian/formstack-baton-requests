@@ -85,9 +85,9 @@ import FormstackService._
         ) ++ maybeMaxTimeFilter
       ).asString
 
-    /* There are a couple of forms that the Formstack API can't seem to decrypt, and responses containing
-     * "Form encryption password invalid" are undocumented. These are classified as FormstackSkippableError so the
-     * caller can decide (via an explicit allowlist) whether they may be skipped.
+    /* There are a couple of forms that the Formstack API can't seem to decrypt. There seems to be no way around this
+     * so we capture this specific error and skip these forms. We also skip responses from Formstack that contain
+     * "Form encryption password invalid". These are undocumented, and we do not know why they happen.
      * A 2xx body is never inspected for error text: it contains values typed by form submitters. */
     if (response.is2xx) decode[FormSubmissions](response.body)
     else {

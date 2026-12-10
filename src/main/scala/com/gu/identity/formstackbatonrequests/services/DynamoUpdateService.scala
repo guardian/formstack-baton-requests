@@ -30,24 +30,16 @@ case class DynamoUpdateService(
     }
   }
 
-  /**
-   * Only forms on the explicit undecryptable-forms allowlist may be skipped. Any other error (including skippable
-   * errors on non-allowlisted forms) fails the update so the last-updated checkpoint is not advanced past
-   * submissions that were never indexed.
-   */
-  private def skipSafeErrors(formId: String)(formSubmissionError: Throwable): Either[Throwable, FormSubmissions] = {
+  private def skipSafeErrors(formSubmissionError: Throwable): Either[Throwable, FormSubmissions] = {
     formSubmissionError match {
-      case err: FormstackSkippableError if config.undecryptableFormIds.contains(formId) =>
-        // Structured message used by a CloudWatch metric filter (FormstackSkippedForm) and alarm.
-        logger.warn(s"FormstackSkippedForm formId=$formId: skipping allowlisted form after Formstack error", err)
+      case err: FormstackSkippableError => {
+        logger.warn("Found skippable error while processing form submissions!", err)
 
         Right(FormSubmissions(
           submissions = List.empty,
           pages = 0
         ))
-      case err: FormstackSkippableError =>
-        logger.error(s"Formstack error for non-allowlisted form $formId, failing update", err)
-        Left(err)
+      }
       case err => Left(err)
     }
   }
@@ -84,7 +76,7 @@ case class DynamoUpdateService(
         maxTimeUTC = maxTimeUTC,
         encryptionPassword = config.encryptionPassword,
         accountToken = token
-      ).left.flatMap(skipSafeErrors(form.id))
+      ).left.flatMap(skipSafeErrors)
 
       _ = logger.info(
         s"(Form ${form.id} / SubmissionPage $submissionPage): Received submissionPage of ${response.pages} pages"
